@@ -6,6 +6,25 @@ follows [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+## [0.9.6] - 2026-12-18
+
+Stops a session that WhatsApp has unlinked from reporting itself as ready. On
+2026-12-14 two production accounts lost their connection without a
+`disconnected` event: `/status` kept answering authenticated and ready for four
+days while every send failed, either with `called before startComms` or, for a
+first-contact number, by spending the whole 30 s LID retry loop until the host
+timed out. A service restart showed both accounts at `QR_REQUIRED`.
+
+### Fixed
+
+- **`/send` recycles a client whose connection is gone.** On WhatsApp's
+  `called before startComms` assertion the client is destroyed (session dir
+  kept) and the send answers 401, so the host releases the recipient and treats
+  the session as down. The relaunch then reports the real state: ready again,
+  or `QR_REQUIRED`. At most one relaunch per user every 30 minutes.
+- **The LID warm-up no longer swallows that assertion**, so a send to an
+  unresolved number fails at once instead of retrying for 30 s.
+
 ## [0.9.5] - 2026-11-26
 
 Restores QR pairing. WhatsApp Web no longer loads `WAWebSocketModel` on the

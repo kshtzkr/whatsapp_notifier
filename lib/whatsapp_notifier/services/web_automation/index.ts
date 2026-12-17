@@ -33,7 +33,7 @@ import {
     mediaGetResponse,
     mediaDeleteResponse
 } from './media';
-import { sentMessageId, sendValidationError, fetchMedia, captionOptions, isLidResolutionError } from './send';
+import { sentMessageId, sendValidationError, fetchMedia, captionOptions, isLidResolutionError, isCommsDownError } from './send';
 import { MESSAGE_MODEL_ID_PATCH, ensureSerializedId } from './message_id';
 
 const app = new Hono();
@@ -274,6 +274,8 @@ async function warmLidMapping(client: Client, chatId: string) {
         if (typeof resolver !== 'function') return;
         await resolver.call(client, [chatId]);
     } catch (e) {
+        // Dead connection: retrying for 30 s cannot help, let /send recycle.
+        if (isCommsDownError(e)) throw e;
         console.error(`LID warm-up failed for ${chatId}`, e);
     }
 }
@@ -662,6 +664,9 @@ app.post('/logout/:userId', async (c) => {
     return c.json({ success: true });
 });
 
+const COMMS_RECYCLE_GAP_MS = 30 * 60 * 1000;
+const lastCommsRecycle = new Map<string, number>();
+
 app.post('/send/:userId', async (c) => {
     const userId = c.req.param('userId');
     const { to, message, mediaUrl } = await c.req.json();
@@ -704,6 +709,18 @@ app.post('/send/:userId', async (c) => {
         return c.json({ success: true, messageId });
     } catch (error: any) {
         console.error(`Send error for user ${userId}:`, error);
+        if (isCommsDownError(error)) {
+            // Nothing was sent. 401 makes the host release the recipient and
+            // park; its next /status poll relaunches from the kept session.
+            // At most one relaunch per COMMS_RECYCLE_GAP_MS, so a session that
+            // stays dead cannot become a Chromium relaunch loop.
+            if (Date.now() - (lastCommsRecycle.get(userId) || 0) > COMMS_RECYCLE_GAP_MS) {
+                lastCommsRecycle.set(userId, Date.now());
+                console.error(`User ${userId} looks ready but has no WhatsApp connection — recycling (session kept)`);
+                destroyClient(userId).catch(console.error);
+            }
+            return c.json({ success: false, error: 'User not authenticated: WhatsApp connection lost' }, 401);
+        }
         return c.json({ success: false, error: error.message }, 500);
     }
 });
