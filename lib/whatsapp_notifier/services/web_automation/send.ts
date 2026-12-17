@@ -65,6 +65,15 @@ export function isLidResolutionError(error: unknown): boolean {
     return message.includes('Lid is missing in chat table') || message.includes('No LID for user');
 }
 
+// WhatsApp's own assertion when the page has lost its connection to WhatsApp
+// while the client still looks AUTHENTICATED and ready: no 'disconnected' event
+// fires, so every send fails until the client is relaunched (incident
+// 2026-12-14, two accounts dead for four days behind a "ready" status).
+export function isCommsDownError(error: unknown): boolean {
+    const message = error instanceof Error ? error.message : String(error);
+    return message.includes('called before startComms');
+}
+
 // sendMessage options for a media send: caption only when there IS one. A
 // caption-less file arrives with message "" — omitting the key entirely
 // matches a hand-sent file instead of attaching an empty caption.

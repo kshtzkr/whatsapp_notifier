@@ -1,5 +1,5 @@
 import { test, expect } from 'bun:test';
-import { sentMessageId, sendValidationError, fetchMedia, captionOptions, isLidResolutionError } from './send';
+import { sentMessageId, sendValidationError, fetchMedia, captionOptions, isLidResolutionError, isCommsDownError } from './send';
 
 // The id the host stores against its outbound record — it MUST be the real
 // serialized WhatsApp id so the fromMe echo of this send dedupes on it.
@@ -95,4 +95,11 @@ test('isLidResolutionError leaves unrelated send failures alone', () => {
     expect(isLidResolutionError(new Error('Evaluation failed: TypeError'))).toBe(false);
     expect(isLidResolutionError(new Error('User not authenticated'))).toBe(false);
     expect(isLidResolutionError(undefined)).toBe(false);
+});
+
+test('isCommsDownError recognises a dead connection and nothing else', () => {
+    expect(isCommsDownError(new Error('[comms] deprecatedSendStanzaAndReturnAck called before startComms\ns (https://static.whatsapp.net/rsrc.php/v4/yn/r/TU4UA9KgxY9.js:8)')))
+        .toBe(true);
+    expect(isCommsDownError(new Error('No LID for user'))).toBe(false);
+    expect(isCommsDownError(undefined)).toBe(false);
 });
